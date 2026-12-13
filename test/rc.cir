@@ -1,0 +1,11 @@
+An RC low-pass charging from 5 V: the voltage after one time constant
+V1 in 0 PULSE(0 5 0 1u 1u 10 20)
+R1 in out 10k
+C1 out 0 100u
+.control
+option noinit
+tran 1m 5
+meas tran vtau find v(out) at=1
+echo "result: after 1 s: $&vtau V"
+.endc
+.end

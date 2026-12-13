@@ -1,0 +1,31 @@
+--- a/src/spicelib/devices/dev.c
++++ b/src/spicelib/devices/dev.c
+@@ -394,8 +394,20 @@
+ }
+ 
+ 
++#ifdef NG_STATIC_CODEMODELS
++/* Code models linked into the program (WebAssembly has no dlopen): a
++ * generated table, cm_static.c, maps a library's name, "digital.cm", to its
++ * devices and node types. The models call the simulator's functions
++ * directly, so no interface pointer is handed over. */
++int cm_static_load(const char *name, int (*add_dev)(int, SPICEdev **, int),
++                   int (*add_nodes)(int, Evt_Udn_Info_t **));
++#endif
++
+ int load_opus(const char *name)
+ {
++#ifdef NG_STATIC_CODEMODELS
++    return cm_static_load(name, add_device, add_udn);
++#else
+     void *lib = NULL;
+     char *msg;
+     int num;
+@@ -489,6 +501,7 @@
+     }
+ 
+     return 0;
++#endif /* NG_STATIC_CODEMODELS */
+ } /* end of function load_opus */
+ 
+ 
