@@ -44,7 +44,7 @@ if [ ! -d "$SRC" ]; then
   [ -f "$tarball" ] || curl -fsSL -o "$tarball" \
     "https://sourceforge.net/projects/ngspice/files/ng-spice-rework/$NGSPICE_VERSION/ngspice-$NGSPICE_VERSION.tar.gz/download"
   echo "$NGSPICE_SHA256  $tarball" | sha256sum -c --quiet - ||
-    { echo "ngspice-runtime: checksum mismatch for $tarball" >&2; rm -f "$tarball"; exit 1; }
+    { echo "build.sh: checksum mismatch for $tarball" >&2; rm -f "$tarball"; exit 1; }
   tar -xzf "$tarball" -C "$B"
   for p in "$HERE"/patches/*.patch; do patch -s -d "$SRC" -p1 < "$p"; done
 fi
@@ -60,18 +60,18 @@ export SOURCE_DATE_EPOCH
 if [ ! -x "$B/native/inst/bin/ngspice" ]; then
   mkdir -p "$B/native"
   (cd "$B/native" &&
-   "$SRC/configure" --with-x=no --enable-xspice --disable-debug --prefix="$B/native/inst" >configure.log 2>&1 &&
+   "$SRC/configure" --with-x=no --with-readline=no --enable-xspice --disable-debug --prefix="$B/native/inst" >configure.log 2>&1 &&
    make -j"$JOBS" >make.log 2>&1 && make install >install.log 2>&1) ||
-    { echo "ngspice-runtime: native build failed, see $B/native/*.log" >&2; exit 1; }
+    { echo "build.sh: native build failed, see $B/native/*.log" >&2; exit 1; }
 fi
 
 # 3. WebAssembly build.
 EMCC=$EMSDK/upstream/emscripten/emcc
 export EM_CONFIG="$EMSDK/.emscripten"
-[ -x "$EMCC" ] || { echo "ngspice-runtime: no emcc in $EMSDK" >&2; exit 1; }
+[ -x "$EMCC" ] || { echo "build.sh: no emcc in $EMSDK" >&2; exit 1; }
 have=$("$EMCC" --version | sed -n '1s/.* \([0-9][0-9.]*\) (.*/\1/p')
 [ "$have" = "$EMSDK_VERSION" ] ||
-  { echo "ngspice-runtime: need emsdk $EMSDK_VERSION, found ${have:-none}" >&2; exit 1; }
+  { echo "build.sh: need emsdk $EMSDK_VERSION, found ${have:-none}" >&2; exit 1; }
 W=$B/wasm
 # Source paths (in assert messages) are written as /ngspice/..., not as
 # wherever the build ran: the same sources give the same WebAssembly anywhere.
@@ -89,7 +89,7 @@ if [ ! -f "$W/src/ngspice-main.o" ]; then
      --with-x=no --with-readline=no --disable-openmp --disable-osdi --with-fftw3=no \
      --disable-debug ac_cv_func_malloc_0_nonnull=yes ac_cv_func_realloc_0_nonnull=yes \
      >configure.log 2>&1) ||
-    { echo "ngspice-runtime: configure failed, see $W/configure.log" >&2; exit 1; }
+    { echo "build.sh: configure failed, see $W/configure.log" >&2; exit 1; }
   for d in xspice/icm xspice/verilog; do
     printf '# WebAssembly build: not built (build.sh)\nall install clean distclean check:\n\t@:\n' \
       >"$W/src/$d/GNUmakefile"
@@ -98,7 +98,7 @@ if [ ! -f "$W/src/ngspice-main.o" ]; then
   # script links it itself, below.
   (cd "$W" && "$EMSDK/upstream/emscripten/emmake" make -j"$JOBS" CFLAGS="$CFLAGS_WASM" >make.log 2>&1) || true
   [ -f "$W/src/ngspice-main.o" ] && [ -f "$W/src/maths/dense/.libs/libdense.a" ] ||
-    { echo "ngspice-runtime: WebAssembly build failed, see $W/make.log" >&2; exit 1; }
+    { echo "build.sh: WebAssembly build failed, see $W/make.log" >&2; exit 1; }
 fi
 
 # 3b. The code models, compiled from the native build's generated sources.
@@ -144,7 +144,7 @@ if [ ! -f "$OUTWEB/ngspice.wasm" ] || [ "$CMO/cm_static.o" -nt "$OUTWEB/ngspice.
   mkdir -p "$OUTWEB"
   grep -v 'codemodel .*/table\.cm' "$W/src/spinit" >"$W/spinit"
   libs=$(sed -n 's/.*ngspice-ngspice\.o spicelib\/devices\/dev\.o \(.*\.a\) -L.*/\1/p' "$W/make.log" | tail -1)
-  [ -n "$libs" ] || { echo "ngspice-runtime: couldn't find the link line in $W/make.log" >&2; exit 1; }
+  [ -n "$libs" ] || { echo "build.sh: couldn't find the link line in $W/make.log" >&2; exit 1; }
   # shellcheck disable=SC2086
   (cd "$W/src" && "$EMSDK/upstream/emscripten/em++" -O2 \
      ngspice-main.o ngspice-conf.o ngspice-ngspice.o spicelib/devices/dev.o $libs "$CMO"/*.o \

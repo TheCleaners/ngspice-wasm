@@ -1,0 +1,26 @@
+# Build in the container (docker-build.sh), test, and publish the files as an
+# artifact with their SHA-256 sums: anyone can compare a release's files with
+# a build they didn't make. The build is reproducible, so they should match.
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test in the container
+        run: ./docker-build.sh dist
+      - name: Checksums
+        run: |
+          cd dist && sha256sum ngspice.mjs ngspice.wasm | tee SHA256SUMS
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ngspice-wasm
+          path: dist
