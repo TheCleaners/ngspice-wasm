@@ -2,7 +2,11 @@
 
 [ngspice](https://ngspice.sourceforge.io/), the open-source circuit simulator, built for the browser as WebAssembly, **with XSPICE**: the digital gates, flip-flops, bridges and other code models work, linked into the program instead of loaded at run time.
 
-It is the simulator behind the live circuits of an open tutorial book, and the build from which that book's `ngspice.wasm` is made. Its results are the native ngspice's: `test.sh` runs each test circuit through both and compares them.
+**[Try it in your browser](https://thecleaners.github.io/ngspice-wasm/)**: edit a netlist, run it, see the plot.
+
+**Download** `ngspice.mjs` and `ngspice.wasm` from the [latest release](../../releases/latest): no build needed. Its results are the native ngspice's: `test.sh` runs each test circuit through both and compares them.
+
+It is the simulator behind the live circuits of an open tutorial book, and the build from which that book's `ngspice.wasm` is made.
 
 ## Building
 
@@ -30,6 +34,13 @@ ngspice.callMain(["-b", "main.cir"]);    // once per instance: make a new one fo
 
 It runs in a page, in a Web Worker, and under Node (`node run.mjs -b circuit.cir` runs it like the `ngspice` command). Files the circuit writes (`wrdata`, say) are read back with `ngspice.FS.readFile`.
 
+### Examples
+
+- **`examples/browser`**: the [demo page](https://thecleaners.github.io/ngspice-wasm/). `spice.mjs` gives a page `runSpice(netlist, { read })`, which simulates in a Web Worker (`worker.mjs`) so the page never stalls, and lets the latest request win, so a slider being dragged runs its newest value rather than a backlog. The page plots whatever the circuit writes with `wrdata`; its examples are an RC charge (with a slider on R), a half-wave rectifier and XSPICE flip-flops dividing a clock. To run it yourself, put the release's `ngspice.mjs` and `ngspice.wasm` beside its files and serve the directory over HTTP (`python3 -m http.server`): browsers don't run module workers from `file://`.
+- **`examples/node/simulate.mjs`**: a `simulate(netlist, read)` function for Node, used to sweep a voltage divider and to read back an RC charge's data. `node examples/node/simulate.mjs [path/to/ngspice.mjs]`.
+
+Two things worth knowing: ngspice runs once per instance (make a fresh one per run, and compile the WebAssembly once, as `worker.mjs` does); and `wrdata` writes ngspice's own, unevenly spaced time points, unless `linearize` resamples them at the `tran` step first.
+
 ## What's changed from ngspice
 
 - **One patch**, `patches/0001-static-code-models.patch`: under `NG_STATIC_CODEMODELS`, ngspice's `load_opus`, which would `dlopen` a code-model library, asks `cm_static_load` for it instead.
@@ -39,7 +50,7 @@ It runs in a page, in a Web Worker, and under Node (`node run.mjs -b circuit.cir
 
 ## Licenses
 
-The files in this repository (the build scripts, the patch, `cm-static.py`, the tests) are under the BSD 3-clause license in `LICENSE`, the license of most of ngspice.
+The files in this repository (the build scripts, the patch, `cm-static.py`, the tests and examples) are under the BSD 3-clause license in `LICENSE`, the license of most of ngspice.
 
 The WebAssembly it builds is ngspice, under the licenses its `COPYING` lists, which `build.sh` copies to `dist/LICENSE-ngspice.txt`:
 

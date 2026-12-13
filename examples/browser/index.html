@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ngspice in the browser</title>
+<style>
+  :root { color-scheme: light dark; --fg: CanvasText; --muted: GrayText; }
+  body { font: 15px/1.45 system-ui, sans-serif; max-width: 60em; margin: 1.5em auto; padding: 0 1em; }
+  h1 { font-size: 1.4em; margin-bottom: 0.2em; }
+  .row { display: flex; flex-wrap: wrap; gap: 0.6em; align-items: center; margin: 0.6em 0; }
+  textarea { width: 100%; box-sizing: border-box; height: 16em; font: 13px/1.35 ui-monospace, monospace; }
+  pre { font: 12px/1.35 ui-monospace, monospace; max-height: 14em; overflow: auto; padding: 0.6em;
+        background: color-mix(in srgb, CanvasText 6%, Canvas); border-radius: 4px; }
+  svg { width: 100%; height: auto; }
+  svg text { fill: currentColor; font-size: 11px; }
+  .axis { stroke: currentColor; opacity: 0.4; }
+  .curve { fill: none; stroke-width: 2; }
+  #status { color: var(--muted); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>ngspice in the browser</h1>
+<p>A circuit simulator, <a href="https://ngspice.sourceforge.io/">ngspice</a> 47 with XSPICE, compiled to WebAssembly and running in this page.
+Pick an example or write a netlist, then run it. Anything the <code>.control</code> section writes with
+<code>wrdata data.txt …</code> is plotted; whatever it prints is shown below the plot.
+Source and licenses: <a href="https://github.com/TheCleaners/ngspice-wasm">TheCleaners/ngspice-wasm</a>.</p>
+
+<div class="row">
+  <label>Example <select id="example"></select></label>
+  <button id="run" type="button">Run</button>
+  <span id="status"></span>
+</div>
+<textarea id="netlist" spellcheck="false" aria-label="Netlist"></textarea>
+<div class="row" id="knob" hidden>
+  <label for="r">R1</label><input id="r" type="range" min="0" max="12" value="6">
+  <output id="rval"></output>
+  <span id="knobnote"></span>
+</div>
+<svg id="plot" viewBox="0 0 720 300" role="img" aria-label="Simulation results"></svg>
+<pre id="out"></pre>
+
+<script type="module">
+import { runSpice, parseWrdata } from "./spice.mjs";
+
+const examples = {
+  "RC low-pass, charging": `An RC low-pass charging from a 5 V step
+V1 in 0 PULSE(0 5 0 1u 1u 1 2)
+R1 in out 1k
+C1 out 0 100u
+.control
+option noinit
+tran 0.5m 0.6
+meas tran tau when v(out)=3.16 rise=1
+wrdata data.txt v(in) v(out)
+.endc
+.end
+`,
+  "Half-wave rectifier": `A diode and a reservoir capacitor turn 50 Hz AC into DC with ripple
+V1 in 0 SIN(0 10 50)
+D1 in out D1N4148
+C1 out 0 100u
+R1 out 0 1k
+.model D1N4148 D(IS=2.52n RS=0.568 N=1.752 CJO=4p M=0.4 TT=20n BV=100 IBV=100u)
+.control
+option noinit
+tran 50u 100m
+meas tran vmin min v(out) from=60m to=100m
+meas tran vmax max v(out) from=60m to=100m
+wrdata data.txt v(in) v(out)
+.endc
+.end
+`,
+  "XSPICE: flip-flop divider": `Digital code models: a clock into two toggle flip-flops, dividing by 2 and 4
+Vclk clk 0 PULSE(0 5 0 1n 1n 0.5m 1m)
+abridge [clk] [dclk] adc
+.model adc adc_bridge(in_low=1 in_high=2)
+aone one d_one
+.model d_one d_pullup
+anul nul d_zero
+.model d_zero d_pulldown
+aff1 one dclk nul nul q1 q1b tff
+aff2 one q1b nul nul q2 q2b tff
+.model tff d_tff
+abr [q1 q2] [v1 v2] dac
+.model dac dac_bridge(out_low=0 out_high=5)
+.control
+option noinit
+tran 10u 10m
+wrdata data.txt v(clk) v(v1)+6 v(v2)+12
+.endc
+.end
+`,
+};
+
+const $ = (id) => document.getElementById(id);
+const select = $("example"), text = $("netlist"), out = $("out"), plot = $("plot");
+for (const name of Object.keys(examples)) select.add(new Option(name));
+
+// The RC example gets a slider: a run per value, as fast as the simulator goes.
+const E12 = [100, 220, 470, 1e3, 2.2e3, 4.7e3, 10e3];
+const Rs = [10, 22, 47, ...E12, 22e3, 47e3, 100e3].slice(0, 13);
+const eng = (x) => (x >= 1e3 ? `${x / 1e3} k` : `${x} `) + "Ω";
+$("r").addEventListener("input", () => {
+  const r = Rs[$("r").value];
+  $("rval").value = eng(r);
+  text.value = text.value.replace(/^R1 in out .*$/m, `R1 in out ${r}`);
+  run();
+});
+
+select.addEventListener("change", () => {
+  text.value = examples[select.value];
+  const rc = select.value.startsWith("RC");
+  $("knob").hidden = !rc;
+  if (rc) { $("r").value = 6; $("rval").value = eng(Rs[6]); $("knobnote").textContent = "C1 = 100 µF: watch τ = RC move"; }
+  run();
+});
+
+const colours = ["#2f6db3", "#d4561c", "#2a9d55", "#9b4dca"];
+
+function draw(rows, names) {
+  plot.replaceChildren();
+  if (!rows.length) return;
+  const W = 720, H = 300, L = 50, R = 10, T = 10, B = 30;
+  const tmax = rows.at(-1)[0];
+  let lo = Infinity, hi = -Infinity;
+  for (const r of rows) for (const v of r.slice(1)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  if (hi === lo) hi = lo + 1;
+  const x = (t) => L + (W - L - R) * t / tmax, y = (v) => T + (H - T - B) * (hi - v) / (hi - lo);
+  const ns = "http://www.w3.org/2000/svg";
+  const add = (tag, attrs, txt) => {
+    const e = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (txt != null) e.textContent = txt;
+    return plot.appendChild(e);
+  };
+  add("line", { x1: L, y1: H - B, x2: W - R, y2: H - B, class: "axis" });
+  add("line", { x1: L, y1: T, x2: L, y2: H - B, class: "axis" });
+  add("text", { x: L - 6, y: y(hi) + 4, "text-anchor": "end" }, hi.toPrecision(3));
+  add("text", { x: L - 6, y: y(lo) + 4, "text-anchor": "end" }, lo.toPrecision(3));
+  add("text", { x: W - R, y: H - 8, "text-anchor": "end" }, `${tmax.toPrecision(3)} s`);
+  add("text", { x: L, y: H - 8 }, "0");
+  names.forEach((name, k) => {
+    const d = rows.map((r, i) => `${i ? "L" : "M"}${x(r[0]).toFixed(1)},${y(r[k + 1]).toFixed(1)}`).join("");
+    add("path", { d, class: "curve", stroke: colours[k % colours.length] });
+    add("text", { x: L + 10 + k * 120, y: T + 12, fill: colours[k % colours.length], style: `fill:${colours[k % colours.length]}` }, name);
+  });
+}
+
+async function run() {
+  $("status").textContent = "running…";
+  const t0 = performance.now();
+  const result = await runSpice(text.value, { read: ["data.txt"] });
+  if (!result) return;                       // superseded by a newer run
+  const ms = Math.round(performance.now() - t0);
+  $("status").textContent = result.status === 0 ? `done in ${ms} ms` : `ngspice exited with status ${result.status}`;
+  out.textContent = [result.stdout, result.stderr].filter(Boolean).join("\n");
+  const names = (/^\s*wrdata\s+\S+\s+(.*)$/m.exec(text.value)?.[1] ?? "").trim().split(/\s+/);
+  draw(result.files["data.txt"] ? parseWrdata(result.files["data.txt"]) : [], names);
+}
+
+$("run").addEventListener("click", run);
+select.dispatchEvent(new Event("change"));
+</script>
+</body>
+</html>
