@@ -49,6 +49,12 @@ if [ ! -d "$SRC" ]; then
   for p in "$HERE"/patches/*.patch; do patch -s -d "$SRC" -p1 < "$p"; done
 fi
 
+# ngspice records its build date (shown by `version`): make it the release's
+# own date, so that the same sources build the same program, whenever and
+# wherever (with the source paths mapped below).
+SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(date -r "$SRC/configure" +%s)}
+export SOURCE_DATE_EPOCH
+
 # 2. Native reference build, which also generates the code models' C sources
 # (with its cmpp, a build tool that has to run on this machine).
 if [ ! -x "$B/native/inst/bin/ngspice" ]; then

@@ -18,6 +18,8 @@ You need a C compiler, `make`, `curl`, Python 3 and [Emscripten](https://emscrip
 ./build.sh clean
 ```
 
+The build is reproducible: the same `build.sh` and emsdk give a byte-identical `ngspice.wasm` wherever and whenever they run (source paths are written as `/ngspice/...`, and the build date ngspice records is the release's own), so a release's files can be checked by rebuilding them.
+
 `build.sh` fetches one pinned ngspice release from SourceForge and checks its SHA-256; the same tarball is attached to this repository's [releases](../../releases). It builds ngspice natively first, which generates the code models' C sources (with `cmpp`, a tool that has to run on the build machine), then builds ngspice with Emscripten, compiles the code models from those sources, and links them in.
 
 ## Using it
