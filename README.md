@@ -10,7 +10,7 @@ It is the simulator behind the live circuits of an open tutorial book, and the b
 
 ## Building
 
-You need a C compiler, `make`, `bison`, `flex`, `curl`, Python 3 and [Emscripten](https://emscripten.org/) from an emsdk install at the version `build.sh` pins (`EMSDK`, default `/opt/emsdk`).
+You need a C compiler, `make`, `bison`, `flex`, `curl`, Python 3 and [Emscripten](https://emscripten.org/) from an emsdk install at the version `build.sh` names or later (`EMSDK`, default `/opt/emsdk`); the container uses exactly that version.
 
 ```sh
 ./build.sh            # → dist/ngspice.mjs, dist/ngspice.wasm, license files
@@ -26,7 +26,7 @@ Or, with nothing installed but Docker (or Podman, `DOCKER=podman`), in a contain
 
 The [build workflow](../../actions/workflows/build.yml) does exactly that on every push, and lists the files' SHA-256 sums.
 
-The build is reproducible: the same `build.sh` and emsdk give a byte-identical `ngspice.wasm` wherever and whenever they run, in the container or out of it (source paths, which C's `__FILE__` and `assert` record, are written as `/ngspice/...`, and the build date ngspice records is the release's own), so a release's files can be checked by rebuilding them.
+The build is reproducible: the same `build.sh` and the same emsdk version (the one the container pins) give a byte-identical `ngspice.wasm` wherever and whenever they run, in the container or out of it (source paths, which C's `__FILE__` and `assert` record, are written as `/ngspice/...`, and the build date ngspice records is the release's own), so a release's files can be checked by rebuilding them.
 
 `build.sh` fetches one pinned ngspice release from SourceForge and checks its SHA-256; the same tarball is attached to this repository's [releases](../../releases). It builds ngspice natively first, which generates the code models' C sources (with `cmpp`, a tool that has to run on the build machine), then builds ngspice with Emscripten, compiles the code models from those sources, and links them in.
 

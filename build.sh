@@ -70,8 +70,10 @@ EMCC=$EMSDK/upstream/emscripten/emcc
 export EM_CONFIG="$EMSDK/.emscripten"
 [ -x "$EMCC" ] || { echo "build.sh: no emcc in $EMSDK" >&2; exit 1; }
 have=$("$EMCC" --version | sed -n '1s/.* \([0-9][0-9.]*\) (.*/\1/p')
-[ "$have" = "$EMSDK_VERSION" ] ||
-  { echo "build.sh: need emsdk $EMSDK_VERSION, found ${have:-none}" >&2; exit 1; }
+# This version or later; the container (Dockerfile) pins exactly this one,
+# for builds that come out byte for byte the same.
+[ -n "$have" ] && [ "$(printf '%s\n%s\n' "$EMSDK_VERSION" "$have" | sort -V | head -1)" = "$EMSDK_VERSION" ] ||
+  { echo "build.sh: need emsdk $EMSDK_VERSION or later, found ${have:-none}" >&2; exit 1; }
 W=$B/wasm
 # Source paths (in assert messages) are written as /ngspice/..., not as
 # wherever the build ran: the same sources give the same WebAssembly anywhere.
